@@ -303,6 +303,57 @@
   margin: 1rem 0;
 }
 
+.amma-admin-session-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.amma-admin-session-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.9rem;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 0.65rem;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.amma-admin-session-card:hover,
+.amma-admin-session-card:focus-visible {
+  border-color: currentColor;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.amma-admin-session-card.is-selected {
+  border-width: 2px;
+  border-color: var(--md-primary-fg-color);
+}
+
+.amma-admin-session-card strong {
+  text-transform: capitalize;
+}
+
+.amma-admin-session-card span {
+  font-size: 0.85rem;
+}
+
+.amma-admin-session-hidden {
+  font-weight: 700;
+  opacity: 0.65;
+}
+
+.amma-admin-selected-session {
+  margin: 0;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
 .amma-admin-stat {
   border: 1px solid rgba(0, 0, 0, 0.16);
   border-radius: 0.5rem;
@@ -328,6 +379,10 @@
   width: 100%;
   border-collapse: collapse;
   min-width: 860px;
+}
+
+#amma-admin-reservations-panel .amma-admin-table table {
+  min-width: 760px;
 }
 
 .amma-admin-table th,
@@ -364,6 +419,21 @@
 
 .amma-admin-empty {
   font-weight: 600;
+}
+
+.amma-admin-danger {
+  color: #b3261e;
+  border-color: currentColor;
+}
+
+.amma-dialog select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.7rem;
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  border-radius: 0.4rem;
+  font: inherit;
+  background: transparent;
 }
 
 @media (max-width: 640px) {
