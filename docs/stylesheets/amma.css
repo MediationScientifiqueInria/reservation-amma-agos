@@ -322,9 +322,13 @@
 
 .amma-admin-history summary {
   width: fit-content;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0;
   font-weight: 700;
   cursor: pointer;
+}
+
+.amma-admin-history[open] summary {
+  margin-bottom: 0.75rem;
 }
 
 .amma-admin-history summary:hover,
