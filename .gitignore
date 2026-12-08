@@ -1,4 +1,5 @@
 site/
+.venv/
 supabase/.temp/
 supabase/functions/.env
 supabase/functions/.env.*

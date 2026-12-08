@@ -374,8 +374,11 @@ as $$
 $$;
 
 drop function if exists public.admin_list_amma_reservations();
+drop function if exists public.admin_list_amma_reservations(date);
 
-create or replace function public.admin_list_amma_reservations()
+create or replace function public.admin_list_amma_reservations(
+  p_session_date date
+)
 returns table (
   slot_id bigint,
   session_date date,
@@ -425,6 +428,7 @@ begin
        and br.confirmed_at is null
        and br.expires_at >= now()
   ) r on true
+  where s.session_date = p_session_date
   order by s.session_date, s.start_time;
 end;
 $$;
@@ -655,16 +659,194 @@ begin
 end;
 $$;
 
+create or replace function public.admin_save_amma_booking(
+  p_slot_id bigint,
+  p_firstname text,
+  p_lastname text,
+  p_email text,
+  p_booking_id bigint default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_slot public.amma_slots%rowtype;
+  v_booking public.amma_bookings%rowtype;
+  v_cancellation_token uuid;
+  v_booking_id bigint;
+  v_created boolean := false;
+begin
+  if not public.is_amma_admin() then
+    raise exception 'admin_access_required';
+  end if;
+
+  if p_slot_id is null then
+    raise exception 'missing_slot';
+  end if;
+
+  if nullif(trim(p_firstname), '') is null
+     or nullif(trim(p_lastname), '') is null
+     or nullif(trim(p_email), '') is null then
+    raise exception 'missing_fields';
+  end if;
+
+  if lower(trim(p_email)) !~ '^[^@\s]+@inria\.fr$' then
+    raise exception 'invalid_email_domain';
+  end if;
+
+  select *
+    into v_slot
+    from public.amma_slots
+   where id = p_slot_id
+   for update;
+
+  if v_slot.id is null then
+    raise exception 'slot_not_found';
+  end if;
+
+  if p_booking_id is null then
+    if exists (
+      select 1
+        from public.amma_bookings
+       where slot_id = p_slot_id
+    ) then
+      raise exception 'slot_already_booked';
+    end if;
+
+    v_cancellation_token := gen_random_uuid();
+    v_created := true;
+
+    insert into public.amma_bookings (
+      slot_id,
+      firstname,
+      lastname,
+      email,
+      cancellation_token
+    )
+    values (
+      p_slot_id,
+      trim(p_firstname),
+      trim(p_lastname),
+      lower(trim(p_email)),
+      v_cancellation_token
+    )
+    returning id into v_booking_id;
+  else
+    select *
+      into v_booking
+      from public.amma_bookings
+     where id = p_booking_id
+     for update;
+
+    if v_booking.id is null then
+      raise exception 'booking_not_found';
+    end if;
+
+    if v_booking.slot_id <> p_slot_id and exists (
+      select 1
+        from public.amma_bookings
+       where slot_id = p_slot_id
+    ) then
+      raise exception 'slot_already_booked';
+    end if;
+
+    -- Un nouveau token invalide l'ancien lien d'annulation après modification.
+    v_cancellation_token := gen_random_uuid();
+    v_booking_id := v_booking.id;
+
+    update public.amma_bookings
+       set slot_id = p_slot_id,
+           firstname = trim(p_firstname),
+           lastname = trim(p_lastname),
+           email = lower(trim(p_email)),
+           cancellation_token = v_cancellation_token,
+           confirmation_email_sent_at = null
+     where id = v_booking.id;
+
+    if v_booking.slot_id <> p_slot_id then
+      update public.amma_slots
+         set booked = false
+       where id = v_booking.slot_id;
+    end if;
+  end if;
+
+  update public.amma_slots
+     set booked = true
+   where id = p_slot_id;
+
+  -- Un ancien lien de demande ne doit plus pouvoir reprendre ce créneau.
+  update public.amma_booking_requests
+     set expires_at = now()
+   where slot_id = p_slot_id
+     and confirmed_at is null
+     and expires_at >= now();
+
+  return jsonb_build_object(
+    'saved', true,
+    'created', v_created,
+    'booking_id', v_booking_id,
+    'slot_id', p_slot_id,
+    'cancellation_token', v_cancellation_token
+  );
+end;
+$$;
+
+create or replace function public.admin_cancel_amma_booking(
+  p_booking_id bigint
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_booking public.amma_bookings%rowtype;
+  v_result jsonb;
+begin
+  if not public.is_amma_admin() then
+    raise exception 'admin_access_required';
+  end if;
+
+  select *
+    into v_booking
+    from public.amma_bookings
+   where id = p_booking_id
+   for update;
+
+  if v_booking.id is null then
+    raise exception 'booking_not_found';
+  end if;
+
+  v_result := public.cancel_amma_booking(v_booking.cancellation_token);
+
+  -- Empêche une ancienne demande en attente de réserver le créneau libéré.
+  update public.amma_booking_requests
+     set expires_at = now()
+   where slot_id = v_booking.slot_id
+     and confirmed_at is null
+     and expires_at >= now();
+
+  return v_result || jsonb_build_object(
+    'booking_id', v_booking.id,
+    'slot_id', v_booking.slot_id
+  );
+end;
+$$;
+
 revoke all on function public.book_amma_slot(bigint, text, text, text) from public;
 revoke all on function public.create_amma_booking_request(bigint, text, text, text) from public;
 revoke all on function public.confirm_amma_booking_request(uuid) from public;
 revoke all on function public.cancel_amma_booking(uuid) from public;
 revoke all on function public.is_amma_admin() from public;
-revoke all on function public.admin_list_amma_reservations() from public;
+revoke all on function public.admin_list_amma_reservations(date) from public;
 revoke all on function public.admin_list_amma_sessions() from public;
 revoke all on function public.admin_create_amma_session(date, boolean) from public;
 revoke all on function public.admin_update_amma_session(date, date, boolean) from public;
 revoke all on function public.admin_delete_amma_session(date) from public;
+revoke all on function public.admin_save_amma_booking(bigint, text, text, text, bigint) from public;
+revoke all on function public.admin_cancel_amma_booking(bigint) from public;
 
 -- book_amma_slot est conservée pour compatibilité interne, mais n'est plus
 -- exposée aux visiteurs. Les réservations publiques passent désormais par
@@ -673,11 +855,13 @@ grant execute on function public.create_amma_booking_request(bigint, text, text,
 grant execute on function public.confirm_amma_booking_request(uuid) to anon, authenticated;
 grant execute on function public.cancel_amma_booking(uuid) to anon, authenticated;
 grant execute on function public.is_amma_admin() to authenticated;
-grant execute on function public.admin_list_amma_reservations() to authenticated;
+grant execute on function public.admin_list_amma_reservations(date) to authenticated;
 grant execute on function public.admin_list_amma_sessions() to authenticated;
 grant execute on function public.admin_create_amma_session(date, boolean) to authenticated;
 grant execute on function public.admin_update_amma_session(date, date, boolean) to authenticated;
 grant execute on function public.admin_delete_amma_session(date) to authenticated;
+grant execute on function public.admin_save_amma_booking(bigint, text, text, text, bigint) to authenticated;
+grant execute on function public.admin_cancel_amma_booking(bigint) to authenticated;
 
 -- ==========================================================
 -- Créneaux 2026 vus dans Evento

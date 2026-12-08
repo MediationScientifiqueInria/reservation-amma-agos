@@ -39,11 +39,27 @@ hide:
       <a class="amma-primary amma-admin-manage-link" href="sessions/">Gérer les sessions</a>
     </div>
 
-    <div id="amma-admin-summary" class="amma-admin-summary"></div>
-
-    <section class="amma-admin-panel" aria-labelledby="amma-admin-reservations-title">
+    <section class="amma-admin-panel" aria-labelledby="amma-admin-session-picker-title">
       <div class="amma-admin-section-header">
-        <h2 id="amma-admin-reservations-title">Rendez-vous</h2>
+        <div>
+          <p class="amma-admin-kicker">Étape 1</p>
+          <h2 id="amma-admin-session-picker-title">Choisir une session</h2>
+        </div>
+      </div>
+
+      <div id="amma-admin-session-picker" class="amma-admin-session-picker"></div>
+      <p id="amma-admin-picker-message" class="amma-form-message" aria-live="polite"></p>
+    </section>
+
+    <div id="amma-admin-summary" class="amma-admin-summary" hidden></div>
+
+    <section id="amma-admin-reservations-panel" class="amma-admin-panel" aria-labelledby="amma-admin-reservations-title" hidden>
+      <div class="amma-admin-section-header">
+        <div>
+          <p class="amma-admin-kicker">Étape 2</p>
+          <h2 id="amma-admin-reservations-title">Rendez-vous</h2>
+          <p id="amma-admin-selected-session" class="amma-admin-selected-session"></p>
+        </div>
       </div>
 
       <div id="amma-admin-message" class="amma-form-message" aria-live="polite"></div>
@@ -51,3 +67,44 @@ hide:
     </section>
   </section>
 </div>
+
+<dialog id="amma-admin-booking-dialog" class="amma-dialog">
+  <form id="amma-admin-booking-form" method="dialog">
+    <button type="button" class="amma-dialog-close" data-admin-booking-close aria-label="Fermer">×</button>
+
+    <h2 id="amma-admin-booking-dialog-title">Ajouter un rendez-vous</h2>
+
+    <input name="booking_id" type="hidden">
+
+    <label for="amma-admin-booking-slot">Créneau</label>
+    <select id="amma-admin-booking-slot" name="slot_id" required></select>
+
+    <label for="amma-admin-booking-firstname">Prénom</label>
+    <input id="amma-admin-booking-firstname" name="firstname" autocomplete="given-name" required>
+
+    <label for="amma-admin-booking-lastname">Nom</label>
+    <input id="amma-admin-booking-lastname" name="lastname" autocomplete="family-name" required>
+
+    <label for="amma-admin-booking-email">Adresse e-mail Inria</label>
+    <input
+      id="amma-admin-booking-email"
+      name="email"
+      type="email"
+      autocomplete="email"
+      placeholder="prenom.nom@inria.fr"
+      required
+    >
+
+    <label class="amma-admin-checkbox">
+      <input name="send_email" type="checkbox" checked>
+      <span>Envoyer la confirmation par e-mail</span>
+    </label>
+
+    <div class="amma-dialog-actions">
+      <button type="button" class="amma-secondary" data-admin-booking-close>Fermer</button>
+      <button type="submit" class="amma-primary">Enregistrer</button>
+    </div>
+
+    <p id="amma-admin-booking-message" class="amma-form-message" aria-live="polite"></p>
+  </form>
+</dialog>

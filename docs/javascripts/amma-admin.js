@@ -11,6 +11,9 @@ const AMMA_ADMIN_SUPABASE_ANON_KEY = "sb_publishable_ZqKhjZqSUBDygROcyc0EHw_ZRDD
 const adminApp = document.getElementById("amma-admin-app");
 
 let adminSupabaseClient = null;
+let adminSessions = [];
+let adminReservations = [];
+let selectedAdminSessionDate = null;
 
 if (adminApp) {
   initAmmaAdmin();
@@ -49,6 +52,18 @@ function bindAdminEvents() {
   document
     .getElementById("amma-admin-sessions-table")
     ?.addEventListener("click", handleSessionAction);
+  document
+    .getElementById("amma-admin-session-picker")
+    ?.addEventListener("click", handleAdminSessionSelection);
+  document
+    .getElementById("amma-admin-table")
+    ?.addEventListener("click", handleAdminBookingAction);
+  document
+    .getElementById("amma-admin-booking-form")
+    ?.addEventListener("submit", handleAdminBookingSave);
+  document.querySelectorAll("[data-admin-booking-close]").forEach((button) => {
+    button.addEventListener("click", closeAdminBookingDialog);
+  });
 }
 
 function loadAdminSupabaseLibrary() {
@@ -142,6 +157,8 @@ function showLogin(message = "") {
   document.querySelector("[data-admin-view='login']").hidden = false;
   setAdminText("amma-admin-login-message", message);
   setAdminText("amma-admin-user", "");
+  setAdminHtml("amma-admin-session-picker", "");
+  setAdminText("amma-admin-picker-message", "");
   setAdminHtml("amma-admin-summary", "");
   setAdminHtml("amma-admin-sessions-table", "");
   setAdminText("amma-admin-session-message", "");
@@ -181,20 +198,31 @@ async function refreshAdminCurrentPage() {
 async function loadDashboardData() {
   const reservationMessage = document.getElementById("amma-admin-message");
 
-  setAdminText("amma-admin-message", "Chargement des rendez-vous…");
+  setAdminText("amma-admin-picker-message", "Chargement des sessions…");
+  setAdminText("amma-admin-message", "");
 
   try {
-    const [sessions, reservations] = await Promise.all([
-      loadAdminSessions(),
-      loadAdminReservations(),
-    ]);
+    adminSessions = await loadAdminSessions();
+    adminReservations = [];
 
-    renderAdminSummary(sessions, reservations);
-    renderAdminTable(reservations);
+    renderAdminSessionPicker(adminSessions);
+
+    if (
+      selectedAdminSessionDate &&
+      adminSessions.some((session) => session.session_date === selectedAdminSessionDate)
+    ) {
+      adminReservations = await loadAdminReservations(selectedAdminSessionDate);
+      renderSelectedAdminSession(selectedAdminSessionDate);
+    } else {
+      selectedAdminSessionDate = null;
+      hideSelectedAdminSession();
+    }
+
+    setAdminText("amma-admin-picker-message", "");
     if (reservationMessage) reservationMessage.textContent = "";
   } catch (error) {
     console.error(error);
-    setAdminText("amma-admin-message", getAdminErrorMessage(error));
+    setAdminText("amma-admin-picker-message", getAdminErrorMessage(error));
   }
 }
 
@@ -219,8 +247,10 @@ async function loadAdminSessions() {
   return data || [];
 }
 
-async function loadAdminReservations() {
-  const { data, error } = await adminSupabaseClient.rpc("admin_list_amma_reservations");
+async function loadAdminReservations(sessionDate) {
+  const { data, error } = await adminSupabaseClient.rpc("admin_list_amma_reservations", {
+    p_session_date: sessionDate,
+  });
   if (error) throw error;
   return data || [];
 }
@@ -328,11 +358,11 @@ async function deleteSession(button, sessionDate) {
   }
 }
 
-function renderAdminSummary(sessions, reservations) {
+function renderAdminSummary(session, reservations) {
   const total = reservations.length;
   const booked = reservations.filter((row) => row.booked).length;
   const free = total - booked;
-  const pending = sessions.reduce((sum, session) => sum + Number(session.pending_requests || 0), 0);
+  const pending = Number(session?.pending_requests || 0);
 
   document.getElementById("amma-admin-summary").innerHTML = `
     <div class="amma-admin-stat">
@@ -352,6 +382,87 @@ function renderAdminSummary(sessions, reservations) {
       <strong>Demandes en attente</strong>
     </div>
   `;
+}
+
+function renderAdminSessionPicker(sessions) {
+  const picker = document.getElementById("amma-admin-session-picker");
+  if (!picker) return;
+
+  if (!sessions.length) {
+    picker.innerHTML = '<p class="amma-admin-empty">Aucune session trouvée.</p>';
+    return;
+  }
+
+  picker.innerHTML = sessions
+    .map((session) => {
+      const selected = session.session_date === selectedAdminSessionDate;
+      return `
+        <button
+          type="button"
+          class="amma-admin-session-card${selected ? " is-selected" : ""}"
+          data-admin-session-select="${escapeAdminHtml(session.session_date)}"
+          aria-pressed="${selected ? "true" : "false"}"
+        >
+          <strong>${escapeAdminHtml(formatAdminDate(session.session_date))}</strong>
+          <span>${escapeAdminHtml(String(session.booked_count || 0))} / ${escapeAdminHtml(String(session.slots_count || 0))} réservés</span>
+          ${Number(session.pending_requests || 0) > 0
+            ? `<span>${escapeAdminHtml(String(session.pending_requests))} demande(s) en attente</span>`
+            : ""}
+          ${session.visible ? "" : '<span class="amma-admin-session-hidden">Session masquée</span>'}
+        </button>
+      `;
+    })
+    .join("");
+}
+
+async function handleAdminSessionSelection(event) {
+  const button = event.target.closest("[data-admin-session-select]");
+  if (!button) return;
+
+  selectedAdminSessionDate = button.dataset.adminSessionSelect;
+  const requestedSessionDate = selectedAdminSessionDate;
+  renderAdminSessionPicker(adminSessions);
+  hideSelectedAdminSession();
+  setAdminText("amma-admin-picker-message", "Chargement des rendez-vous…");
+
+  try {
+    const reservations = await loadAdminReservations(requestedSessionDate);
+    if (selectedAdminSessionDate !== requestedSessionDate) return;
+    adminReservations = reservations;
+    renderSelectedAdminSession(requestedSessionDate);
+    setAdminText("amma-admin-picker-message", "");
+  } catch (error) {
+    console.error(error);
+    setAdminText("amma-admin-picker-message", getAdminErrorMessage(error));
+  }
+}
+
+function renderSelectedAdminSession(sessionDate) {
+  const session = adminSessions.find((item) => item.session_date === sessionDate);
+  const rows = adminReservations.filter((row) => row.session_date === sessionDate);
+  const summary = document.getElementById("amma-admin-summary");
+  const panel = document.getElementById("amma-admin-reservations-panel");
+
+  if (!session) {
+    hideSelectedAdminSession();
+    return;
+  }
+
+  if (summary) summary.hidden = false;
+  if (panel) panel.hidden = false;
+  setAdminText("amma-admin-selected-session", formatAdminDate(sessionDate));
+  renderAdminSummary(session, rows);
+  renderAdminTable(rows);
+}
+
+function hideSelectedAdminSession() {
+  const summary = document.getElementById("amma-admin-summary");
+  const panel = document.getElementById("amma-admin-reservations-panel");
+  if (summary) summary.hidden = true;
+  if (panel) panel.hidden = true;
+  setAdminHtml("amma-admin-summary", "");
+  setAdminHtml("amma-admin-table", "");
+  setAdminText("amma-admin-selected-session", "");
 }
 
 function renderSessionTable(sessions) {
@@ -423,14 +534,12 @@ function renderAdminTable(rows) {
     <table>
       <thead>
         <tr>
-          <th>Date</th>
           <th>Horaire</th>
-          <th>Visibilité</th>
           <th>Statut</th>
           <th>Participant</th>
           <th>E-mail</th>
-          <th>Réservé le</th>
           <th>Demandes</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -444,14 +553,8 @@ function renderAdminRow(row) {
   const participant = [row.firstname, row.lastname].filter(Boolean).join(" ");
 
   return `
-    <tr>
-      <td>${escapeAdminHtml(formatAdminDate(row.session_date))}</td>
+    <tr data-admin-slot-id="${escapeAdminHtml(String(row.slot_id))}">
       <td>${escapeAdminHtml(shortAdminTime(row.start_time))} - ${escapeAdminHtml(shortAdminTime(row.end_time))}</td>
-      <td>
-        <span class="amma-admin-status ${row.visible ? "is-free" : "is-hidden"}">
-          ${row.visible ? "Visible" : "Masquée"}
-        </span>
-      </td>
       <td>
         <span class="amma-admin-status ${row.booked ? "is-booked" : "is-free"}">
           ${row.booked ? "Réservé" : "Libre"}
@@ -459,14 +562,194 @@ function renderAdminRow(row) {
       </td>
       <td>${escapeAdminHtml(participant || "-")}</td>
       <td>${escapeAdminHtml(row.email || "-")}</td>
-      <td>${escapeAdminHtml(formatAdminDateTime(row.booked_at))}</td>
       <td>${escapeAdminHtml(String(row.pending_requests || 0))}</td>
+      <td>
+        <div class="amma-admin-row-actions">
+          <button type="button" class="amma-secondary" data-admin-booking-action="${row.booked ? "edit" : "add"}">
+            ${row.booked ? "Modifier" : "Ajouter"}
+          </button>
+          ${row.booked
+            ? '<button type="button" class="amma-secondary amma-admin-danger" data-admin-booking-action="cancel">Annuler le RDV</button>'
+            : ""}
+        </div>
+      </td>
     </tr>
   `;
 }
 
+function handleAdminBookingAction(event) {
+  const button = event.target.closest("[data-admin-booking-action]");
+  if (!button) return;
+
+  const rowElement = button.closest("[data-admin-slot-id]");
+  const row = adminReservations.find(
+    (item) => String(item.slot_id) === rowElement?.dataset.adminSlotId
+  );
+  if (!row) return;
+
+  if (button.dataset.adminBookingAction === "cancel") {
+    cancelAdminBooking(row, button);
+    return;
+  }
+
+  openAdminBookingDialog(row);
+}
+
+function openAdminBookingDialog(row) {
+  const dialog = document.getElementById("amma-admin-booking-dialog");
+  const form = document.getElementById("amma-admin-booking-form");
+  const selectedRows = adminReservations.filter(
+    (item) => item.session_date === selectedAdminSessionDate
+  );
+
+  form.reset();
+  form.booking_id.value = row.booking_id || "";
+  form.firstname.value = row.firstname || "";
+  form.lastname.value = row.lastname || "";
+  form.email.value = row.email || "";
+  form.send_email.checked = true;
+  form.slot_id.innerHTML = selectedRows
+    .map((slot) => {
+      const isCurrentBooking = slot.booking_id === row.booking_id && row.booking_id;
+      const unavailable = slot.booked && !isCurrentBooking;
+      return `
+        <option
+          value="${escapeAdminHtml(String(slot.slot_id))}"
+          ${slot.slot_id === row.slot_id ? "selected" : ""}
+          ${unavailable ? "disabled" : ""}
+        >
+          ${escapeAdminHtml(shortAdminTime(slot.start_time))} - ${escapeAdminHtml(shortAdminTime(slot.end_time))}
+          ${unavailable ? " — déjà réservé" : ""}
+        </option>
+      `;
+    })
+    .join("");
+
+  setAdminText(
+    "amma-admin-booking-dialog-title",
+    row.booking_id ? "Modifier le rendez-vous" : "Ajouter un rendez-vous"
+  );
+  setAdminText("amma-admin-booking-message", "");
+  dialog.showModal();
+}
+
+function closeAdminBookingDialog() {
+  document.getElementById("amma-admin-booking-dialog")?.close();
+}
+
+async function handleAdminBookingSave(event) {
+  event.preventDefault();
+
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type='submit']");
+  const bookingId = form.booking_id.value ? Number(form.booking_id.value) : null;
+  const sendEmail = form.send_email.checked;
+
+  setAdminText("amma-admin-booking-message", "Enregistrement…");
+  button.disabled = true;
+
+  try {
+    const { data, error } = await adminSupabaseClient.rpc("admin_save_amma_booking", {
+      p_slot_id: Number(form.slot_id.value),
+      p_firstname: form.firstname.value.trim(),
+      p_lastname: form.lastname.value.trim(),
+      p_email: form.email.value.trim().toLowerCase(),
+      p_booking_id: bookingId,
+    });
+
+    if (error) throw error;
+
+    let message = bookingId ? "Rendez-vous modifié." : "Rendez-vous ajouté.";
+    if (sendEmail) {
+      try {
+        await sendAdminBookingEmail(data.cancellation_token);
+        message += " La confirmation a été envoyée.";
+      } catch (emailError) {
+        console.error(emailError);
+        message += " L’e-mail n’a pas pu être envoyé.";
+      }
+    }
+
+    closeAdminBookingDialog();
+    await loadDashboardData();
+    setAdminText("amma-admin-message", message);
+  } catch (error) {
+    console.error(error);
+    setAdminText("amma-admin-booking-message", getAdminErrorMessage(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function cancelAdminBooking(row, button) {
+  const participant = [row.firstname, row.lastname].filter(Boolean).join(" ");
+  const confirmed = window.confirm(
+    `Annuler le rendez-vous de ${participant} à ${shortAdminTime(row.start_time)} ?`
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  setAdminText("amma-admin-message", "Annulation du rendez-vous…");
+
+  try {
+    const { data, error } = await adminSupabaseClient.rpc("admin_cancel_amma_booking", {
+      p_booking_id: row.booking_id,
+    });
+    if (error) throw error;
+
+    let message = "Rendez-vous annulé.";
+    try {
+      await sendAdminCancellationEmail(data.cancellation_email_token);
+      message += " La personne a été prévenue par e-mail.";
+    } catch (emailError) {
+      console.error(emailError);
+      message += " L’e-mail d’annulation n’a pas pu être envoyé.";
+    }
+
+    await loadDashboardData();
+    setAdminText("amma-admin-message", message);
+  } catch (error) {
+    console.error(error);
+    setAdminText("amma-admin-message", getAdminErrorMessage(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function sendAdminBookingEmail(cancellationToken) {
+  const cancelUrl = new URL("../", window.location.href);
+  cancelUrl.searchParams.set("cancel", cancellationToken);
+
+  const { error } = await adminSupabaseClient.functions.invoke("send-email", {
+    body: {
+      mode: "booking",
+      cancellationToken,
+      cancelUrl: cancelUrl.toString(),
+    },
+  });
+  if (error) throw error;
+}
+
+async function sendAdminCancellationEmail(cancellationEmailToken) {
+  const { error } = await adminSupabaseClient.functions.invoke("send-email", {
+    body: {
+      mode: "cancellation",
+      cancellationEmailToken,
+    },
+  });
+  if (error) throw error;
+}
+
 function getAdminErrorMessage(error) {
   const message = `${error?.message || ""} ${error?.details || ""}`;
+
+  if (
+    message.includes("PGRST202") ||
+    message.includes("Could not find the function") ||
+    message.includes("schema cache")
+  ) {
+    return "La base Supabase doit être mise à jour avec la dernière version de supabase/amma.sql.";
+  }
 
   if (message.includes("admin_access_required")) {
     return "Accès admin non autorisé.";
@@ -494,6 +777,26 @@ function getAdminErrorMessage(error) {
 
   if (message.includes("missing_session_date")) {
     return "Merci de choisir une date.";
+  }
+
+  if (message.includes("slot_already_booked")) {
+    return "Ce créneau est déjà réservé. Actualisez la page et choisissez-en un autre.";
+  }
+
+  if (message.includes("slot_not_found") || message.includes("missing_slot")) {
+    return "Créneau introuvable.";
+  }
+
+  if (message.includes("booking_not_found")) {
+    return "Rendez-vous introuvable. Il a peut-être déjà été annulé.";
+  }
+
+  if (message.includes("invalid_email_domain")) {
+    return "Merci d’utiliser une adresse e-mail @inria.fr.";
+  }
+
+  if (message.includes("missing_fields")) {
+    return "Merci de remplir tous les champs.";
   }
 
   return "Action impossible pour le moment.";
