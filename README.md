@@ -14,6 +14,7 @@ créneaux, réservations et comptes administrateurs sont gérés avec Supabase.
 - E-mails de confirmation et d'annulation via une Supabase Edge Function
 - Interface d'administration protégée à l'adresse `/admin/`
 - Choix d'une session avant l'affichage de ses rendez-vous
+- Sessions passées regroupées dans un historique repliable
 - Ajout, modification, déplacement et annulation d'un rendez-vous sans SQL
 - Création, modification, masquage et suppression de sessions
 - Aucune donnée nominative exposée aux visiteurs
@@ -218,6 +219,9 @@ Depuis `/admin/` :
 3. ajouter un rendez-vous sur un créneau libre ;
 4. modifier les coordonnées ou déplacer un rendez-vous ;
 5. annuler un rendez-vous et prévenir la personne par e-mail.
+
+La session du jour et les sessions à venir sont affichées directement. Les
+sessions passées restent consultables dans le volet **Historique des sessions**.
 
 Les demandes de confirmation devenues incompatibles avec une action admin sont
 expirées afin qu'un ancien lien ne puisse pas reprendre un créneau.

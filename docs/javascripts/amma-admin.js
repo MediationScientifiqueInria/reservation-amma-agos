@@ -393,7 +393,36 @@ function renderAdminSessionPicker(sessions) {
     return;
   }
 
-  picker.innerHTML = sessions
+  const today = getAdminLocalIsoDate();
+  const currentSessions = sessions.filter((session) => session.session_date >= today);
+  const pastSessions = sessions
+    .filter((session) => session.session_date < today)
+    .sort((a, b) => b.session_date.localeCompare(a.session_date));
+  const selectedSessionIsPast = pastSessions.some(
+    (session) => session.session_date === selectedAdminSessionDate
+  );
+
+  picker.innerHTML = `
+    <div class="amma-admin-session-group">
+      ${currentSessions.length
+        ? renderAdminSessionCards(currentSessions)
+        : '<p class="amma-admin-empty">Aucune session à venir.</p>'}
+    </div>
+    ${pastSessions.length
+      ? `
+        <details class="amma-admin-history" ${selectedSessionIsPast ? "open" : ""}>
+          <summary>Historique des sessions (${pastSessions.length})</summary>
+          <div class="amma-admin-session-group">
+            ${renderAdminSessionCards(pastSessions)}
+          </div>
+        </details>
+      `
+      : ""}
+  `;
+}
+
+function renderAdminSessionCards(sessions) {
+  return sessions
     .map((session) => {
       const selected = session.session_date === selectedAdminSessionDate;
       return `
@@ -413,6 +442,14 @@ function renderAdminSessionPicker(sessions) {
       `;
     })
     .join("");
+}
+
+function getAdminLocalIsoDate() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 async function handleAdminSessionSelection(event) {

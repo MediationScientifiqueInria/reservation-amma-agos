@@ -305,9 +305,31 @@
 
 .amma-admin-session-picker {
   display: grid;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.amma-admin-session-group {
+  display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 0.75rem;
-  margin-top: 0.75rem;
+}
+
+.amma-admin-history {
+  border-top: 1px solid rgba(0, 0, 0, 0.16);
+  padding-top: 0.75rem;
+}
+
+.amma-admin-history summary {
+  width: fit-content;
+  margin-bottom: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.amma-admin-history summary:hover,
+.amma-admin-history summary:focus-visible {
+  color: var(--md-primary-fg-color);
 }
 
 .amma-admin-session-card {
